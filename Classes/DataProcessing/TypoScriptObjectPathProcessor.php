@@ -41,6 +41,7 @@ use TYPO3\CMS\Frontend\ContentObject\DataProcessorInterface;
 class TypoScriptObjectPathProcessor implements DataProcessorInterface
 {
     protected ContentObjectRenderer $contentObjectRenderer;
+
     public function __construct(private readonly TimeTracker $timeTracker) {}
 
     /**

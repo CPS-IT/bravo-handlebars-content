@@ -79,7 +79,7 @@ class RelatedRecordsProcessor implements FieldProcessorInterface
                     $queryBuilder->expr()->in('uid', $uids)
                 )->executeQuery()
                 ->fetchAllAssociative();
-        } catch (Exception|\Doctrine\DBAL\Exception $e) {
+        } catch (\Doctrine\DBAL\Exception|Exception $e) {
             $message = $e->getMessage();
         }
 
