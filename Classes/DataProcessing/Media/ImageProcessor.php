@@ -8,10 +8,14 @@ use Cpsit\BravoHandlebarsContent\Service\LinkService;
 use Cpsit\BravoHandlebarsContent\Traits\ContentRendererAwareInterface;
 use Cpsit\BravoHandlebarsContent\Traits\ContentRendererTrait;
 use Symfony\Component\DependencyInjection\Attribute\AsTaggedItem;
+use TYPO3\CMS\Core\Configuration\Exception\ExtensionConfigurationExtensionNotConfiguredException;
+use TYPO3\CMS\Core\Configuration\Exception\ExtensionConfigurationPathDoesNotExistException;
+use TYPO3\CMS\Core\Configuration\ExtensionConfiguration;
 use TYPO3\CMS\Core\Imaging\ImageManipulation\CropVariantCollection;
 use TYPO3\CMS\Core\Resource\FileInterface;
 use TYPO3\CMS\Core\Resource\FileReference;
 use TYPO3\CMS\Core\Utility\ArrayUtility;
+use TYPO3\CMS\Core\Utility\GeneralUtility;
 use TYPO3\CMS\Extbase\Service\ImageService;
 
 /*
@@ -46,6 +50,13 @@ class ImageProcessor implements MediaProcessorInterface, ContentRendererAwareInt
 
     public const KEY_LABELS = 'labels';
 
+    public const KEY_ADDITIONAL_FORMATS = 'additionalFormats';
+
+    public const EXTENSION_KEY = 'bravo_handlebars_content';
+
+    /** Extensions of the processed original variant that may get an additional format */
+    public const CONVERTIBLE_EXTENSIONS = ['jpg', 'jpeg', 'png'];
+
     public const MEDIA_TYPE = 'image';
 
     public const DEFAULT_CONFIG = [
@@ -56,7 +67,8 @@ class ImageProcessor implements MediaProcessorInterface, ContentRendererAwareInt
 
     public function __construct(
         protected ImageService $imageService,
-        protected LinkService $linkService
+        protected LinkService $linkService,
+        protected ?ExtensionConfiguration $extensionConfiguration = null
     ) {}
 
     public function canProcess(FileInterface $file): bool
@@ -83,6 +95,7 @@ class ImageProcessor implements MediaProcessorInterface, ContentRendererAwareInt
             $cropVariants = $config[self::MEDIA_TYPE][self::KEY_CROP_VARIANTS];
         }
 
+        $additionalFormats = $this->resolveAdditionalFormats($config[self::MEDIA_TYPE] ?? []);
         $labels = $this->collectLabels($config[self::MEDIA_TYPE] ??= []);
         $linkedImage = $this->collectFileReferenceLink($file, $labels);
 
@@ -104,7 +117,7 @@ class ImageProcessor implements MediaProcessorInterface, ContentRendererAwareInt
         $this->collectFileReferenceLink($file);
 
         foreach ($cropVariants as $variant => $variantConfig) {
-            $imageData[self::KEY_VARIANTS][$variant] = $this->processCropVariant($variant, $variantConfig, $file);
+            $imageData[self::KEY_VARIANTS][$variant] = $this->processCropVariant($variant, $variantConfig, $file, $additionalFormats);
         }
 
         return $imageData;
@@ -153,7 +166,35 @@ class ImageProcessor implements MediaProcessorInterface, ContentRendererAwareInt
         return $labels;
     }
 
-    protected function processCropVariant(string $cropVariant, array $config, FileInterface $file): array
+    /**
+     * TypoScript option wins over the extension configuration, an explicit empty value disables the feature
+     *
+     * @return list<string>
+     */
+    protected function resolveAdditionalFormats(array $imageConfig): array
+    {
+        $formats = $imageConfig[self::KEY_ADDITIONAL_FORMATS] ?? $this->getConfiguredAdditionalFormats();
+        $available = GeneralUtility::trimExplode(',', strtolower((string)($GLOBALS['TYPO3_CONF_VARS']['GFX']['imagefile_ext'] ?? '')), true);
+
+        return array_values(array_intersect(
+            array_unique(GeneralUtility::trimExplode(',', strtolower((string)$formats), true)),
+            $available
+        ));
+    }
+
+    protected function getConfiguredAdditionalFormats(): string
+    {
+        try {
+            return (string)$this->extensionConfiguration?->get(self::EXTENSION_KEY, 'image/' . self::KEY_ADDITIONAL_FORMATS);
+        } catch (ExtensionConfigurationExtensionNotConfiguredException|ExtensionConfigurationPathDoesNotExistException) {
+            return '';
+        }
+    }
+
+    /**
+     * @param list<string> $additionalFormats
+     */
+    protected function processCropVariant(string $cropVariant, array $config, FileInterface $file, array $additionalFormats = []): array
     {
         $cropString = $file instanceof FileReference ? $file->getProperty('crop') : '';
         $cropVariantCollection = CropVariantCollection::create((string)$cropString);
@@ -178,6 +219,23 @@ class ImageProcessor implements MediaProcessorInterface, ContentRendererAwareInt
                     self::KEY_WIDTH => $image->getProperty(self::KEY_WIDTH),
                     self::KEY_HEIGHT => $image->getProperty(self::KEY_HEIGHT),
                 ];
+
+                if (!in_array(strtolower($image->getExtension()), self::CONVERTIBLE_EXTENSIONS, true)) {
+                    continue;
+                }
+
+                foreach ($additionalFormats as $format) {
+                    $converted = $this->imageService->applyProcessingInstructions($file, $processingInstructions + ['fileExtension' => $format]);
+                    if ($converted->usesOriginalFile() || $converted->getExtension() !== $format) {
+                        continue;
+                    }
+
+                    $images[$key . ucfirst($format)] = [
+                        self::KEY_SRC => $this->imageService->getImageUri($converted),
+                        self::KEY_WIDTH => $converted->getProperty(self::KEY_WIDTH),
+                        self::KEY_HEIGHT => $converted->getProperty(self::KEY_HEIGHT),
+                    ];
+                }
             }
 
             return $images;
