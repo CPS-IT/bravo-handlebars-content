@@ -7,6 +7,8 @@ namespace Cpsit\BravoHandlebarsContent\DataProcessing\Media;
 use Cpsit\BravoHandlebarsContent\Service\LinkService;
 use Cpsit\BravoHandlebarsContent\Traits\ContentRendererAwareInterface;
 use Cpsit\BravoHandlebarsContent\Traits\ContentRendererTrait;
+use Psr\Log\LoggerAwareInterface;
+use Psr\Log\LoggerAwareTrait;
 use Symfony\Component\DependencyInjection\Attribute\AsTaggedItem;
 use TYPO3\CMS\Core\Configuration\Exception\ExtensionConfigurationExtensionNotConfiguredException;
 use TYPO3\CMS\Core\Configuration\Exception\ExtensionConfigurationPathDoesNotExistException;
@@ -27,8 +29,9 @@ use TYPO3\CMS\Extbase\Service\ImageService;
  */
 
 #[AsTaggedItem(priority: 4)]
-class ImageProcessor implements MediaProcessorInterface, ContentRendererAwareInterface
+class ImageProcessor implements MediaProcessorInterface, ContentRendererAwareInterface, LoggerAwareInterface
 {
+    use LoggerAwareTrait;
     use MetaDataCollectorTrait;
     use ContentRendererTrait;
 
@@ -173,11 +176,15 @@ class ImageProcessor implements MediaProcessorInterface, ContentRendererAwareInt
      */
     protected function resolveAdditionalFormats(array $imageConfig): array
     {
-        $formats = $imageConfig[self::KEY_ADDITIONAL_FORMATS] ?? $this->getConfiguredAdditionalFormats();
+        $formats = $imageConfig[self::KEY_ADDITIONAL_FORMATS] ?? null;
+        if (!is_string($formats)) {
+            $formats = $this->getConfiguredAdditionalFormats();
+        }
+
         $available = GeneralUtility::trimExplode(',', strtolower((string)($GLOBALS['TYPO3_CONF_VARS']['GFX']['imagefile_ext'] ?? '')), true);
 
         return array_values(array_intersect(
-            array_unique(GeneralUtility::trimExplode(',', strtolower((string)$formats), true)),
+            array_unique(GeneralUtility::trimExplode(',', strtolower($formats), true)),
             $available
         ));
     }
@@ -189,6 +196,13 @@ class ImageProcessor implements MediaProcessorInterface, ContentRendererAwareInt
         } catch (ExtensionConfigurationExtensionNotConfiguredException|ExtensionConfigurationPathDoesNotExistException) {
             return '';
         }
+    }
+
+    protected function normalizeExtension(string $extension): string
+    {
+        $extension = strtolower($extension);
+
+        return $extension === 'jpeg' ? 'jpg' : $extension;
     }
 
     /**
@@ -220,21 +234,35 @@ class ImageProcessor implements MediaProcessorInterface, ContentRendererAwareInt
                     self::KEY_HEIGHT => $image->getProperty(self::KEY_HEIGHT),
                 ];
 
+                // gated by the processed extension: pdf/tif previews processed to png get the additional formats on purpose
                 if (!in_array(strtolower($image->getExtension()), self::CONVERTIBLE_EXTENSIONS, true)) {
                     continue;
                 }
 
+                $originalExtension = $this->normalizeExtension($file->getExtension());
                 foreach ($additionalFormats as $format) {
-                    $converted = $this->imageService->applyProcessingInstructions($file, $processingInstructions + ['fileExtension' => $format]);
-                    if ($converted->usesOriginalFile() || $converted->getExtension() !== $format) {
+                    if ($this->normalizeExtension($format) === $originalExtension) {
                         continue;
                     }
 
-                    $images[$key . ucfirst($format)] = [
-                        self::KEY_SRC => $this->imageService->getImageUri($converted),
-                        self::KEY_WIDTH => $converted->getProperty(self::KEY_WIDTH),
-                        self::KEY_HEIGHT => $converted->getProperty(self::KEY_HEIGHT),
-                    ];
+                    try {
+                        $converted = $this->imageService->applyProcessingInstructions($file, $processingInstructions + ['fileExtension' => $format]);
+                        if ($converted->usesOriginalFile() || $converted->getExtension() !== $format) {
+                            continue;
+                        }
+
+                        $images[$key . ucfirst($format)] = [
+                            self::KEY_SRC => $this->imageService->getImageUri($converted),
+                            self::KEY_WIDTH => $converted->getProperty(self::KEY_WIDTH),
+                            self::KEY_HEIGHT => $converted->getProperty(self::KEY_HEIGHT),
+                        ];
+                    } catch (\Exception $exception) {
+                        $this->logger?->warning('Processing additional image format failed', [
+                            'file' => $file->getIdentifier(),
+                            'format' => $format,
+                            'exception' => $exception->getMessage(),
+                        ]);
+                    }
                 }
             }
 

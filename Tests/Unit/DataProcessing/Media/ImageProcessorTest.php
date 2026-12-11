@@ -6,42 +6,62 @@ namespace Cpsit\BravoHandlebarsContent\Tests\Unit\DataProcessing\Media;
 
 use Cpsit\BravoHandlebarsContent\DataProcessing\Media\ImageProcessor;
 use Cpsit\BravoHandlebarsContent\Service\LinkService;
+use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
-use PHPUnit\Framework\MockObject\MockObject;
+use PHPUnit\Framework\MockObject\Stub;
+use Psr\Log\LoggerInterface;
 use TYPO3\CMS\Core\Configuration\Exception\ExtensionConfigurationExtensionNotConfiguredException;
 use TYPO3\CMS\Core\Configuration\Exception\ExtensionConfigurationPathDoesNotExistException;
 use TYPO3\CMS\Core\Configuration\ExtensionConfiguration;
 use TYPO3\CMS\Core\Resource\FileInterface;
+use TYPO3\CMS\Core\Resource\FileReference;
 use TYPO3\CMS\Core\Resource\ProcessedFile;
 use TYPO3\CMS\Extbase\Service\ImageService;
 use TYPO3\CMS\Frontend\ContentObject\ContentObjectRenderer;
 use TYPO3\TestingFramework\Core\Unit\UnitTestCase;
 
 /**
- * @covers \Cpsit\BravoHandlebarsContent\DataProcessing\Media\ImageProcessor
- *
  * @internal
  */
+#[CoversClass(ImageProcessor::class)]
 final class ImageProcessorTest extends UnitTestCase
 {
-    private ImageService&MockObject $imageService;
+    private ImageService&Stub $imageService;
 
-    private ExtensionConfiguration&MockObject $extensionConfiguration;
+    private ExtensionConfiguration&Stub $extensionConfiguration;
 
-    private FileInterface&MockObject $file;
+    private FileInterface&Stub $file;
+
+    private mixed $originalImageFileExt = null;
+
+    private bool $hadImageFileExt = false;
 
     #[\Override]
     protected function setUp(): void
     {
         parent::setUp();
 
+        $this->hadImageFileExt = isset($GLOBALS['TYPO3_CONF_VARS']['GFX']['imagefile_ext']);
+        $this->originalImageFileExt = $GLOBALS['TYPO3_CONF_VARS']['GFX']['imagefile_ext'] ?? null;
         $GLOBALS['TYPO3_CONF_VARS']['GFX']['imagefile_ext'] = 'gif,jpg,jpeg,png,webp,svg';
-        $this->imageService = $this->createMock(ImageService::class);
-        $this->extensionConfiguration = $this->createMock(ExtensionConfiguration::class);
-        $this->file = $this->createMock(FileInterface::class);
+        $this->imageService = $this->createStub(ImageService::class);
+        $this->extensionConfiguration = $this->createStub(ExtensionConfiguration::class);
+        $this->file = $this->createStub(FileInterface::class);
         $this->imageService->method('getImageUri')
-            ->willReturnCallback(static fn(ProcessedFile $image): string => '/' . $image->getProperty('name'));
+            ->willReturnCallback(static fn (ProcessedFile $image): string => '/' . $image->getProperty('name'));
+    }
+
+    #[\Override]
+    protected function tearDown(): void
+    {
+        if ($this->hadImageFileExt) {
+            $GLOBALS['TYPO3_CONF_VARS']['GFX']['imagefile_ext'] = $this->originalImageFileExt;
+        } else {
+            unset($GLOBALS['TYPO3_CONF_VARS']['GFX']['imagefile_ext']);
+        }
+
+        parent::tearDown();
     }
 
     #[Test]
@@ -142,6 +162,9 @@ final class ImageProcessorTest extends UnitTestCase
     #[Test]
     public function fallbackWithoutSrcsetIsUnchanged(): void
     {
+        $this->imageService = $this->createMock(ImageService::class);
+        $this->imageService->method('getImageUri')
+            ->willReturnCallback(static fn (ProcessedFile $image): string => '/' . $image->getProperty('name'));
         $this->imageService->expects(self::once())
             ->method('applyProcessingInstructions')
             ->willReturn($this->createProcessed('jpg', 'plain.jpg'));
@@ -195,7 +218,7 @@ final class ImageProcessorTest extends UnitTestCase
     #[Test]
     public function noFormatsAreResolvedWithoutExtensionConfiguration(): void
     {
-        $subject = new class ($this->imageService, new LinkService($this->createMock(ContentObjectRenderer::class))) extends ImageProcessor {
+        $subject = new class($this->imageService, new LinkService($this->createStub(ContentObjectRenderer::class))) extends ImageProcessor {
             public function callResolveAdditionalFormats(array $config): array
             {
                 return $this->resolveAdditionalFormats($config);
@@ -210,7 +233,7 @@ final class ImageProcessorTest extends UnitTestCase
     public function missingExtensionConfigurationResultsInNoFormats(\Throwable $exception): void
     {
         $this->extensionConfiguration->method('get')->willThrowException($exception);
-        $subject = new class ($this->imageService, new LinkService($this->createMock(ContentObjectRenderer::class)), $this->extensionConfiguration) extends ImageProcessor {
+        $subject = new class($this->imageService, new LinkService($this->createStub(ContentObjectRenderer::class)), $this->extensionConfiguration) extends ImageProcessor {
             public function callResolveAdditionalFormats(array $config): array
             {
                 return $this->resolveAdditionalFormats($config);
@@ -231,11 +254,12 @@ final class ImageProcessorTest extends UnitTestCase
     #[Test]
     public function extensionConfigurationIsReadFromExpectedPath(): void
     {
+        $this->extensionConfiguration = $this->createMock(ExtensionConfiguration::class);
         $this->extensionConfiguration->expects(self::once())
             ->method('get')
             ->with('bravo_handlebars_content', 'image/additionalFormats')
             ->willReturn('webp');
-        $subject = new class ($this->imageService, new LinkService($this->createMock(ContentObjectRenderer::class)), $this->extensionConfiguration) extends ImageProcessor {
+        $subject = new class($this->imageService, new LinkService($this->createStub(ContentObjectRenderer::class)), $this->extensionConfiguration) extends ImageProcessor {
             public function callResolveAdditionalFormats(array $config): array
             {
                 return $this->resolveAdditionalFormats($config);
@@ -251,7 +275,7 @@ final class ImageProcessorTest extends UnitTestCase
         $this->mockProcessing('jpg', $this->createProcessed('webp', 'converted.webp'));
         $this->file->method('hasProperty')->willReturn(false);
         $subject = $this->createSubject('');
-        $subject->setContentObjectRenderer($this->createMock(ContentObjectRenderer::class));
+        $subject->setContentObjectRenderer($this->createStub(ContentObjectRenderer::class));
         $config = ['image' => ['additionalFormats' => 'webp', 'cropVariants' => ['default' => $this->srcset()]]];
 
         $result = $subject->process($this->file, $config);
@@ -265,7 +289,7 @@ final class ImageProcessorTest extends UnitTestCase
         $this->mockProcessing('jpg', $this->createProcessed('webp', 'converted.webp'));
         $this->file->method('hasProperty')->willReturn(false);
         $subject = $this->createSubject('webp');
-        $subject->setContentObjectRenderer($this->createMock(ContentObjectRenderer::class));
+        $subject->setContentObjectRenderer($this->createStub(ContentObjectRenderer::class));
         $config = ['image' => ['cropVariants' => ['default' => $this->srcset()]]];
 
         $result = $subject->process($this->file, $config);
@@ -273,11 +297,103 @@ final class ImageProcessorTest extends UnitTestCase
         self::assertArrayHasKey('sourceSWebp', $result['variants']['default']);
     }
 
+    #[Test]
+    public function failedAdditionalFormatIsSkippedAndLogged(): void
+    {
+        $original = $this->createProcessed('jpg', 'original.jpg');
+        $this->imageService->method('applyProcessingInstructions')
+            ->willReturnCallback(static fn (FileInterface $file, array $instructions): ProcessedFile => isset($instructions['fileExtension'])
+                ? throw new \RuntimeException('conversion failed')
+                : $original);
+        $this->file->method('getIdentifier')->willReturn('/user_upload/a.jpg');
+        $logger = $this->createMock(LoggerInterface::class);
+        $logger->expects(self::exactly(2))
+            ->method('warning')
+            ->with(
+                self::anything(),
+                self::callback(static fn (array $context): bool => $context['file'] === '/user_upload/a.jpg'
+                    && $context['format'] === 'webp'
+                    && $context['exception'] === 'conversion failed')
+            );
+        $subject = $this->createSubject();
+        $subject->setLogger($logger);
+
+        $result = $subject->callProcessCropVariant($this->srcset(), $this->file, ['webp']);
+
+        self::assertSame(['sourceS', 'sourceM'], array_keys($result));
+        self::assertArrayNotHasKey('sourceSWebp', $result);
+    }
+
+    #[Test]
+    #[DataProvider('sameExtensionProvider')]
+    public function formatEqualToOriginalExtensionIsSkipped(string $originalExtension, string $format): void
+    {
+        $this->file = $this->createStub(FileInterface::class);
+        $this->file->method('getExtension')->willReturn($originalExtension);
+        $instructions = [];
+        $this->imageService->method('applyProcessingInstructions')
+            ->willReturnCallback(function (FileInterface $file, array $given) use (&$instructions): ProcessedFile {
+                $instructions[] = $given;
+
+                return $this->createProcessed('png', 'x.png');
+            });
+
+        $result = $this->createSubject()->callProcessCropVariant($this->srcset(), $this->file, [$format]);
+
+        self::assertSame(['sourceS', 'sourceM'], array_keys($result));
+        self::assertCount(2, $instructions);
+        self::assertArrayNotHasKey('fileExtension', $instructions[0]);
+    }
+
+    public static function sameExtensionProvider(): array
+    {
+        return [
+            'png' => ['png', 'png'],
+            'uppercase original' => ['PNG', 'png'],
+            'jpeg original, jpg format' => ['jpeg', 'jpg'],
+            'jpg original, jpeg format' => ['jpg', 'jpeg'],
+        ];
+    }
+
+    #[Test]
+    public function cropAreaIsPassedToOriginalAndAdditionalFormat(): void
+    {
+        $file = $this->createStub(FileReference::class);
+        $file->method('getProperty')->willReturnMap([
+            ['crop', '{"default":{"cropArea":{"x":0.1,"y":0.2,"width":0.5,"height":0.5},"selectedRatio":"NaN","focusArea":null}}'],
+            ['width', 1000],
+            ['height', 500],
+        ]);
+        $file->method('getExtension')->willReturn('jpg');
+        $instructions = [];
+        $this->imageService->method('applyProcessingInstructions')
+            ->willReturnCallback(function (FileInterface $file, array $given) use (&$instructions): ProcessedFile {
+                $instructions[] = $given;
+
+                return $this->createProcessed(isset($given['fileExtension']) ? 'webp' : 'jpg', 'x');
+            });
+
+        $this->createSubject()->callProcessCropVariant(['srcset' => ['sourceS' => ['width' => '100']]], $file, ['webp']);
+
+        self::assertCount(2, $instructions);
+        self::assertNotNull($instructions[0]['crop']);
+        self::assertEquals(['x' => 100.0, 'y' => 100.0, 'width' => 500.0, 'height' => 250.0], $instructions[0]['crop']->asArray());
+        self::assertEquals($instructions[0]['crop'], $instructions[1]['crop']);
+    }
+
+    #[Test]
+    public function nonStringTypoScriptOptionFallsBackToExtensionConfiguration(): void
+    {
+        $subject = $this->createSubject('webp');
+
+        self::assertSame(['webp'], $subject->callResolveAdditionalFormats(['additionalFormats' => ['png' => 'png']]));
+    }
+
     private function createSubject(?string $extensionSetting = null): object
     {
         $this->extensionConfiguration->method('get')->willReturn($extensionSetting ?? '');
 
-        return new class ($this->imageService, new LinkService($this->createMock(ContentObjectRenderer::class)), $this->extensionConfiguration) extends ImageProcessor {
+        return new class($this->imageService, new LinkService($this->createStub(ContentObjectRenderer::class)), $this->extensionConfiguration) extends ImageProcessor {
             public function callResolveAdditionalFormats(array $config): array
             {
                 return $this->resolveAdditionalFormats($config);
@@ -291,11 +407,11 @@ final class ImageProcessorTest extends UnitTestCase
     }
 
     /**
-     * @return ProcessedFile&MockObject
+     * @return ProcessedFile&Stub
      */
     private function createProcessed(string $extension, string $name, bool $usesOriginal = false): ProcessedFile
     {
-        $processed = $this->createMock(ProcessedFile::class);
+        $processed = $this->createStub(ProcessedFile::class);
         $processed->method('getExtension')->willReturn($extension);
         $processed->method('usesOriginalFile')->willReturn($usesOriginal);
         $processed->method('getProperty')->willReturnMap([
@@ -313,7 +429,7 @@ final class ImageProcessorTest extends UnitTestCase
     private function mockProcessing(string $originalExtension, ProcessedFile $converted): void
     {
         $this->imageService->method('applyProcessingInstructions')
-            ->willReturnCallback(fn(FileInterface $file, array $instructions): ProcessedFile => isset($instructions['fileExtension'])
+            ->willReturnCallback(fn (FileInterface $file, array $instructions): ProcessedFile => isset($instructions['fileExtension'])
                 ? $converted
                 : $this->createProcessed($originalExtension, 'original.' . $originalExtension));
     }
