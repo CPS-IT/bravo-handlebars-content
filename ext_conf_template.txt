@@ -1,0 +1,4 @@
+image {
+    # cat=image; type=string; label=Additional image formats: Comma separated list of formats (e.g. webp) generated next to the original format of each srcset image, as key suffix (sourceSWebp). Empty disables the feature. Can be overridden per call by the TypoScript option image.additionalFormats.
+    additionalFormats =
+}

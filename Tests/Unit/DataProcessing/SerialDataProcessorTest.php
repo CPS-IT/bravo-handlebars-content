@@ -179,7 +179,7 @@ final class SerialDataProcessorTest extends UnitTestCase
 
         $this->dataProcessorRegistry->expects(self::exactly(2))
             ->method('getDataProcessor')
-            ->willReturnCallback(fn($processorName) => match ($processorName) {
+            ->willReturnCallback(fn ($processorName) => match ($processorName) {
                 'FirstProcessor' => $firstProcessor,
                 'SecondProcessor' => $secondProcessor,
                 default => null
@@ -472,7 +472,7 @@ final class SerialDataProcessorTest extends UnitTestCase
 
         $this->mockProcessor->expects(self::exactly($expectedProcessorCalls))
             ->method('process')
-            ->willReturnCallback(fn($cObj, $contentObjectConfig, $processorConfig, $data) => array_merge($data, ['processed' => true]));
+            ->willReturnCallback(fn ($cObj, $contentObjectConfig, $processorConfig, $data) => array_merge($data, ['processed' => true]));
 
         $result = $this->subject->process(
             $this->contentObjectRenderer,

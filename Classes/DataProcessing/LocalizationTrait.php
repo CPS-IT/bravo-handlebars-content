@@ -56,7 +56,7 @@ trait LocalizationTrait
             $pattern = $config['includePattern'];
             $labels = array_filter(
                 $labels,
-                static fn($key) => preg_match($pattern, (string)$key),
+                static fn ($key) => preg_match($pattern, (string)$key),
                 ARRAY_FILTER_USE_KEY
             );
         }

@@ -152,7 +152,7 @@ class CollectionDataProcessor implements DataProcessorInterface
             && $this->container->has($objectType)) {
             try {
                 $processor = $this->container->get($objectType);
-            } catch (NotFoundExceptionInterface|ContainerExceptionInterface) {
+            } catch (ContainerExceptionInterface|NotFoundExceptionInterface) {
             }
         }
 

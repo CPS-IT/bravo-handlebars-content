@@ -28,7 +28,7 @@ final class FileLinkService
         'url',
         'accessible',
         'content_creation_date',
-        'content_modification_date'
+        'content_modification_date',
     ];
 
     public const array FILE_SIZE_UNITS = [

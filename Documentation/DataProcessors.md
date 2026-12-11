@@ -121,6 +121,21 @@ dataProcessing {
 }
 ```
 
+#### Additional image formats (WebP)
+
+`image.additionalFormats` makes the image processor generate extra formats next to each srcset image.
+
+- Extension setting `image/additionalFormats` (extension configuration of `bravo_handlebars_content`) holds the default, e.g. `webp`.
+- The TypoScript option `settings.image.additionalFormats` overrides the extension setting. An empty string switches the feature off. A non-string value (e.g. an array) is ignored and the extension setting is used.
+- The list is comma separated, lowercased, deduplicated and filtered by `$GLOBALS['TYPO3_CONF_VARS']['GFX']['imagefile_ext']`.
+- A format equal to the original file extension is skipped (`jpg` and `jpeg` count as equal).
+- For each srcset key `<key>` a key `<key><Format>` is generated (e.g. `sourceSWebp`) with `src`, `width` and `height`. The key exists only when the conversion produced that format. If processing a format fails, a warning is logged and only that format is skipped, the original keys still render.
+- Formats are generated only when the processed original variant is `jpg`, `jpeg` or `png`. This includes PDF and TIFF previews, which TYPO3 processes to png and therefore get the additional formats on purpose.
+- Do not define srcset keys that end in a format name (e.g. `sourceSWebp`), they would collide with the generated keys.
+- YouTube and Vimeo preview images (`previewImage.mobileWebp`, `tabletWebp`, `desktopWebp`) are not covered by `additionalFormats`. `CeTextMediaDataMap` maps them only when the consumer defines matching IMG_RESOURCE variants.
+
+Operations: the first render after enabling a format roughly doubles the image processing. Warm the top pages after enabling it.
+
 ## Content Element Specific Processors
 
 ### ceText

@@ -60,8 +60,11 @@ tt_content.image {
             variants:default:sourceS:height = img:height
             variants:default:sourceS:width = img:width
             variants:default:sourceS:src = sourceImageSlider:sourceS
+            variants:default:sourceSWebp:src = sourceImageSlider:sourceSWebp
             variants:default:sourceM:src = sourceImageSlider:sourceM
+            variants:default:sourceMWebp:src = sourceImageSlider:sourceMWebp
             variants:default:sourceL:src = sourceImageSlider:sourceL
+            variants:default:sourceLWebp:src = sourceImageSlider:sourceLWebp
             sourceImageSlider:sourceS = img:src
           }
         }

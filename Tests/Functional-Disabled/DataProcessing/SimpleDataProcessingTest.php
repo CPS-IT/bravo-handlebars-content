@@ -138,7 +138,7 @@ final class SimpleDataProcessingTest extends FunctionalTestCase
         }
 
         // Set a test handler
-        set_error_handler(fn() => true);
+        set_error_handler(fn () => true);
 
         // Verify it was set
         $handler = set_error_handler(null);
